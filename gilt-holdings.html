@@ -302,10 +302,17 @@ function parseBoeSonia(text){
 async function loadMarket(){
   const tryFetch = async (u, type) => { try{ const r = await fetch(u, {cache:"no-cache"}); if(!r.ok) return null; return type==="json" ? await r.json() : await r.text(); }catch(e){ return null; } };
   setStatusLine("Loading market data from gilt_yields.json…");
-  const [gy, so, tw] = await Promise.all([ tryFetch("./gilt_yields.json","json"), tryFetch("./sonia.json","json"), tryFetch("./tradeweb_raw/Tradeweb_2036_strip.csv","text") ]);
+  const [gy, so, st] = await Promise.all([ tryFetch("./gilt_yields.json","json"), tryFetch("./sonia.json","json"), tryFetch("./strips.json","json") ]);
   if(gy){ try{ ingestGiltYields(gy, "gilt_yields.json"); }catch(e){ M.status.giltsErr = e.message; } }
   if(so && Array.isArray(so.data)) ingestSonia(so.data, `sonia.json (BoE IUDZOS2${so.generated?`, updated ${fmtDate(isoToDn(so.generated.slice(0,10)))}`:""})`);
-  if(tw){ try{ ingestTradeweb(tw, "tradeweb_raw/Tradeweb_2036_strip.csv"); }catch(e){} }
+  // strip prices: strips.json is built by the daily update from every Tradeweb export;
+  // the one-off history file is only a fallback if strips.json isn't there
+  if(st && Array.isArray(st.strips)){
+    for(const x of st.strips){ if(x.series && x.series.length) addStrip(x.isin, x.name, isoToDn(x.maturity), x.series.map(p=>[isoToDn(p[0]), p[1]]), "strips.json"); }
+  }else{
+    const tw = await tryFetch("./tradeweb_raw/Tradeweb_2036_strip.csv","text");
+    if(tw){ try{ ingestTradeweb(tw, "tradeweb_raw/Tradeweb_2036_strip.csv"); }catch(e){} }
+  }
   // things you've uploaded into this browser
   for(const [isin, s] of Object.entries(S.uploads.strips||{})) addStrip(isin, s.name, s.mat, s.series, "uploaded");
   if(!M.sonia && S.uploads.sonia) ingestSonia(S.uploads.sonia, "uploaded BoE CSV");
@@ -761,7 +768,7 @@ function renderControls(){
     <div class="ctl"><label for="c-holder">Family member</label>
       <select id="c-holder"><option value="all">Everyone</option>${ppl.map(p=>`<option value="${esc(p)}" ${st.holder===p?"selected":""}>${esc(p)}</option>`).join("")}</select></div>
     <div class="ctl"><span class="lbl">Compare with</span><div class="seg" id="c-comp">${compBtns}</div></div>
-    ${st.comparator==="strip" && strips.length>1 ? `<div class="ctl"><label for="c-strip">Strip</label><select id="c-strip">${strips.map(s=>`<option value="${s.isin}" ${currentStrip()===s?"selected":""}>${esc(s.name)}</option>`).join("")}</select></div>`:""}
+    ${st.comparator==="strip" && strips.length>1 ? `<div class="ctl"><label for="c-strip">Strip</label><select id="c-strip">${strips.map(s=>`<option value="${s.isin}" ${currentStrip()===s?"selected":""}>${esc(s.name)}${strips.filter(t=>t.name===s.name).length>1?` (${esc(s.isin)})`:""}</option>`).join("")}</select></div>`:""}
     ${st.comparator==="fixed" ? `<div class="ctl"><label for="c-rate">Rate % a year</label><input id="c-rate" type="number" step="0.05" value="${st.fixedRate}"></div>`:""}
     <div class="ctl"><span class="lbl">Measure</span><div class="seg" id="c-mode">
       <button data-mode="money" aria-pressed="${st.mode==="money"}">£ gain</button><button data-mode="rate" aria-pressed="${st.mode==="rate"}">% a year</button></div></div>
