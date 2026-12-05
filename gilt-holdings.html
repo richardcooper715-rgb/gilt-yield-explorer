@@ -541,6 +541,7 @@ async function handleFiles(fileList){
         if(o && o.app==="gilt-holdings"){ const r = mergeBackup(o); log.push(["ok", `${file.name}: added ${r.people.join(", ") || "backup"} (${r.added} new transactions${r.dup?`, ${r.dup} already loaded`:""}).`]); continue; }
         if(o && Array.isArray(o.securities)){ ingestGiltYields(o, file.name+" (uploaded, this visit only)"); log.push(["ok", `${file.name}: market data loaded for this visit.`]); continue; }
         if(o && Array.isArray(o.data) && /IUDZOS2/.test(o.series_code||"")){ S.uploads.sonia = o.data; ingestSonia(o.data, file.name+" (uploaded)"); log.push(["ok", `${file.name}: SONIA index loaded.`]); continue; }
+        if(o && Array.isArray(o.holdings)) throw new Error("this is a portfolio file for the Gilt Yield Explorer. It lists only gilts and amounts, not transactions, so it can't be loaded here: open it in the Explorer (Portfolio tab, “Load portfolio”). To reload your data here, use a file saved with a “Save [name]” or “Save everyone” button.");
         throw new Error("JSON file not recognised");
       }
       if(/\.xlsx?$/i.test(file.name)){
@@ -570,6 +571,7 @@ async function handleFiles(fileList){
         continue;
       }
       if(/IUDZOS2/i.test(text.slice(0,2000))){ const arr = parseBoeSonia(text); S.uploads.sonia = arr; ingestSonia(arr, file.name+" (uploaded)"); log.push(["ok", `${file.name}: ${arr.length} SONIA index values.`]); continue; }
+      if(/^\W*Family member\W*,\W*Account\W*,\W*Gilt\b/i.test(text.slice(0,200))) throw new Error("this is an “Export overview as CSV” file: a summary of the results for a spreadsheet, without the transactions behind them, so it can't be loaded back. To reload your data, use a file saved with a “Save [name]” or “Save everyone” button.");
       throw new Error("not an HL, Barclays, Tradeweb or Bank of England file");
     }catch(e){ log.push(["bad", `${file.name}: ${e.message}`]); }
   }
@@ -1174,7 +1176,7 @@ function renderData(){
       <p class="note">Give two accounts the same name (e.g. Yvonne's HL and Barclays accounts) and they're shown together as one family member.</p>` : `<p class="note">None yet.</p>`}
 
     <h3>Save and load each person's data</h3>
-    <p class="note">Everything you load is kept only in this browser on this device. It isn't uploaded anywhere, and it doesn't go into the GitHub repo. Save a file for each person. Later, here or on another device, drop in one, some or all of those files at once. Each file adds to what's already loaded; nothing is replaced, and loading something twice doesn't duplicate it.</p>
+    <p class="note">Everything you load is kept only in this browser on this device. It isn't uploaded anywhere, and it doesn't go into the GitHub repo. Save a file for each person. Later, here or on another device, load one, some or all of those files at once with <b>choose files</b> under “Add downloads” at the top of this tab (or drop them onto the page). Each file adds to what's already loaded; nothing is replaced, and loading something twice doesn't duplicate it.</p>
     <div class="controls">${people(HOLDINGS).map(p => `<button class="btn" data-save="${esc(p)}">Save ${esc(p)}</button>`).join("")}${HOLDINGS.length?`<button class="btn" data-save="*">Save everyone (one file)</button>`:""}</div>
     ${people(HOLDINGS).length ? `<div class="controls">${people(HOLDINGS).map(p => `<button class="btn" data-unload="${esc(p)}">Remove ${esc(p)} from this browser</button>`).join("")}</div>` : ""}
 
@@ -1187,7 +1189,7 @@ function renderData(){
       </tbody></table></div>` : `<p class="note">None yet.</p>`}
 
     <h3>Other</h3>
-    <div class="controls"><button class="btn" id="b-csv">Export overview as CSV</button><button class="btn" id="b-clear">Clear all my data</button></div>`;
+    <div class="controls"><button class="btn" id="b-csv">Export overview as CSV</button><span class="note" style="align-self:center">A summary for spreadsheets. It can't be loaded back into the app.</span><button class="btn" id="b-clear">Clear all my data</button></div>`;
   bindDrop($("#drop"), $("#pick"));
   el.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { removeFile(b.dataset.rm); persist(); renderAll(); });
   $("#s-basis").onclick = e => { const b = e.target.closest("button[data-b]"); if(!b) return; S.settings.basis = b.dataset.b; persist(); renderAll(); };
