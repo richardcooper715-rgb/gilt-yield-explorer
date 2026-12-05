@@ -912,9 +912,13 @@ function methodNote(){
 function emptyState(){
   return `<div class="empty"><h2>Load your HL downloads to start</h2>
     <p>Drop in HL downloads (for each gilt, both the <b>Security movements</b> and the <b>Income history</b> CSV), Barclays Investments account histories (.xlsx), or files you've saved from this app. Drop as many as you like, for any family member; loading something twice won't duplicate it.</p>
-    <div class="drop" id="drop-empty" style="max-width:560px;margin:16px auto 0">Drop files here, or <button class="btn primary" id="pick-empty">choose files</button></div></div>`;
+    <div class="drop" id="drop-empty" style="max-width:560px;margin:16px auto 0">Drop files here, or <button class="btn primary" id="pick-empty">choose files</button>
+      <div class="note" style="margin-top:8px">Can't choose files (e.g. on an iPad)? Paste the file's text instead, on the <button class="linkbtn" id="empty-paste">Data &amp; settings tab</button>.</div></div></div>`;
 }
-function bindEmpty(el){ bindDrop(el.querySelector("#drop-empty"), el.querySelector("#pick-empty")); }
+function bindEmpty(el){
+  bindDrop(el.querySelector("#drop-empty"), el.querySelector("#pick-empty"));
+  const ep = el.querySelector("#empty-paste"); if(ep) ep.onclick = () => { pasteDraft.open = true; setTab("data"); };
+}
 
 /* --------------------------- Gilt detail -------------------------- */
 function renderDetail(){
@@ -1155,13 +1159,19 @@ function renderData(){
         <h3 style="margin-top:0">Add downloads</h3>
         <div class="drop" id="drop">Drop files here, or <button class="btn primary" id="pick">choose files</button>
           <div class="note" style="margin-top:8px">HL “Security movements” and “Income history” CSVs, Barclays Investments transaction downloads (.xlsx or .csv), or saved family files. You can also drop a Tradeweb export (e.g. another strip) or a Bank of England SONIA CSV.</div></div>
+        <div style="margin-top:8px"><button class="linkbtn" id="paste-toggle">Can't choose files (e.g. on an iPad)? Paste the file's text instead</button></div>
+        <div id="paste-panel" ${pasteDraft.open ? "" : "hidden"} style="margin-top:8px">
+          <textarea id="paste-text" rows="8" style="width:100%;font:12px ui-monospace,Menlo,Consolas,monospace;padding:8px;border:1px solid var(--line);border-radius:4px;background:var(--paper-panel);color:var(--ink)" placeholder="Paste the whole text of a saved family file (from a “Save [name]” or “Save everyone” button), or of an HL or Barclays CSV download">${esc(pasteDraft.text)}</textarea>
+          <div class="controls" style="margin-top:6px"><button class="btn primary" id="paste-load">Load pasted text</button><button class="btn" id="paste-cancel">Cancel</button></div>
+          <div class="note">On an iPad: open the saved file in the Files app (or wherever it was saved), select all of its text, copy it, and paste it here. Each paste adds to what's already loaded, just like a file.</div>
+        </div>
         <div class="log" id="log"></div>
       </div>
       <div>
         <h3 style="margin-top:0">Market data</h3>
         <div class="tablewrap"><table><tbody>
           ${mk(M.gilts.size, "Gilt prices &amp; yields", M.gilts.size ? `${esc(M.status.gilts||"")}, ${M.gilts.size} gilts` : "Not loaded. Open this page from GitHub Pages next to gilt_yields.json, or drop that file here.")}
-          ${mk(strips.length, "Strip prices", strips.length ? strips.map(s=>`${esc(s.name)} (to ${fmtDate(s.series[s.series.length-1][0])})`).join(", ") : "Not loaded. Drop a Tradeweb strip export here.")}
+          ${mk(strips.length, "Strip prices", strips.length ? (() => { const c = currentStrip(); return `${strips.length} strip${strips.length===1?"":"s"}${c ? `; comparing with ${esc(c.name)}, prices to ${fmtDate(c.series[c.series.length-1][0])}` : ""}`; })() : "Not loaded. Drop a Tradeweb strip export here.")}
           ${mk(M.sonia, "SONIA index", M.sonia ? `${esc(M.status.sonia)}, to ${fmtDate(M.sonia[M.sonia.length-1][0])}` : "Not loaded. Download IUDZOS2 as CSV from the Bank of England database and drop it here.")}
           ${mk(M.curve, "BoE nominal spot curve", M.curve ? `to ${fmtDate(M.curve.dates[M.curve.dates.length-1])}` : "Comes with gilt_yields.json")}
         </tbody></table></div>
@@ -1198,6 +1208,19 @@ function renderData(){
     <h3>Other</h3>
     <div class="controls"><button class="btn" id="b-csv">Export overview as CSV</button><span class="note" style="align-self:center">A summary for spreadsheets. It can't be loaded back into the app.</span><button class="btn" id="b-clear">Clear all my data</button></div>`;
   bindDrop($("#drop"), $("#pick"));
+  $("#paste-toggle").onclick = () => { pasteDraft.open = !pasteDraft.open; $("#paste-panel").hidden = !pasteDraft.open; if(pasteDraft.open) $("#paste-text").focus(); };
+  $("#paste-text").oninput = e => { pasteDraft.text = e.target.value; };
+  $("#paste-cancel").onclick = () => { pasteDraft = { open:false, text:"" }; $("#paste-panel").hidden = true; $("#paste-text").value = ""; };
+  $("#paste-load").onclick = async () => {
+    const text = $("#paste-text").value.trim();
+    if(!text){ alert("Paste the file's text into the box first."); return; }
+    // treat the text exactly like a dropped file: JSON (saved family file) or CSV (HL, Barclays, ...)
+    const name = /^[\[{]/.test(text) ? "Pasted text.json" : "Pasted text.csv";
+    const log = await handleFiles([new File([text], name, { type: "text/plain" })]);
+    // keep the text if it couldn't be loaded, so it can be checked or re-pasted
+    pasteDraft = log.some(l => l[0]==="bad") ? { open:true, text } : { open:false, text:"" };
+    lastLog = log; renderAll();
+  };
   el.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { removeFile(b.dataset.rm); persist(); renderAll(); });
   $("#s-basis").onclick = e => { const b = e.target.closest("button[data-b]"); if(!b) return; S.settings.basis = b.dataset.b; persist(); renderAll(); };
   el.querySelectorAll("[data-save]").forEach(b => b.onclick = () => savePerson(b.dataset.save));
@@ -1209,6 +1232,7 @@ function renderData(){
   if(lastLog.length) $("#log").innerHTML = lastLog.map(([c,t]) => `<div class="${c}">${c==="ok"?"✓":"✗"} ${esc(t)}</div>`).join("");
 }
 let lastLog = [];
+let pasteDraft = { open:false, text:"" };
 function bindDrop(zone, pickBtn){
   if(!zone) return;
   const input = document.createElement("input"); input.type = "file"; input.multiple = true; input.accept = ".csv,.json,.txt,.xlsx,.xls"; input.hidden = true; zone.appendChild(input);
